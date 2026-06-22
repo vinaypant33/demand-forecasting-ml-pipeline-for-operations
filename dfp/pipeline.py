@@ -53,9 +53,30 @@ def run(cfg: dict, promo_plan: pd.DataFrame | None = None, write: bool = True) -
     }
     if write:
         run_dir = new_run_dir(cfg["output_dir"])
-        write_run(run_dir, config=cfg, history=history, model=model, summary=result["summary"],
+        write_run(run_dir, config=cfg, history=history, model=model, categories=categories,
+                  summary=result["summary"],
                   tables={"forecast": forecast, "leaderboard": board, "by_site": result["by_site"],
                           "intervals": table, "backtest": preds})
         result["run_dir"] = run_dir
         log.info("wrote %s", run_dir)
     return result
+
+
+def predict(run_dir, history: pd.DataFrame, horizon: int | None = None,
+            promo_plan: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Forecast from fresh history with the model saved in an earlier run.
+
+    This is the scheduled path: the expensive backtest runs weekly or monthly,
+    while the daily job only rolls the saved model forward.
+    """
+    from .outputs import load_run
+
+    manifest, bundle = load_run(run_dir)
+    horizon = horizon or manifest["config"]["horizon"]
+    known = {k: set(v) for k, v in bundle["categories"].items()}
+    unseen = {k: sorted(set(history[k]) - known[k]) for k in known}
+    if any(unseen.values()):
+        raise ValueError(f"history has series the saved model has not seen: {unseen}")
+    future = future_frame(history, horizon, promo_plan)
+    forecast = recursive_forecast(bundle["model"], history, future, bundle["categories"])
+    return apply_intervals(forecast, bundle["intervals"], history["date"].max())

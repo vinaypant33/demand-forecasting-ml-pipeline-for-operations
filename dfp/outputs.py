@@ -30,11 +30,12 @@ def new_run_dir(root: str | Path) -> Path:
 
 
 def write_run(run_dir: Path, *, config: dict, history: pd.DataFrame, tables: dict[str, pd.DataFrame],
-              model, summary: dict) -> Path:
+              model, categories: dict, summary: dict) -> Path:
     for name, table in tables.items():
         table.to_csv(run_dir / f"{name}.csv", index=False)
+    bundle = {"model": model, "categories": categories, "intervals": tables.get("intervals")}
     with open(run_dir / "model.pkl", "wb") as fh:
-        pickle.dump(model, fh)
+        pickle.dump(bundle, fh)
     manifest = {
         "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "package_version": __version__,
@@ -52,3 +53,15 @@ def write_run(run_dir: Path, *, config: dict, history: pd.DataFrame, tables: dic
     }
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     return run_dir
+
+
+def load_run(run_dir: str | Path) -> tuple[dict, dict]:
+    """Return (manifest, bundle) for a run folder written by write_run.
+
+    Only load run folders you produced yourself: the bundle is a pickle.
+    """
+    run_dir = Path(run_dir)
+    manifest = json.loads((run_dir / "manifest.json").read_text())
+    with open(run_dir / "model.pkl", "rb") as fh:
+        bundle = pickle.load(fh)
+    return manifest, bundle

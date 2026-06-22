@@ -1,4 +1,4 @@
-"""Command line: python -m dfp {generate,backtest,run}."""
+"""Command line: python -m dfp {generate,backtest,run,predict}."""
 from __future__ import annotations
 
 import argparse
@@ -35,6 +35,13 @@ def main(argv=None) -> int:
             p.add_argument("--promo-plan", help="CSV with date, site, sku, price of planned promotions")
             p.add_argument("--out", dest="output_dir")
 
+    pr = sub.add_parser("predict", help="forecast fresh history with the model from an earlier run")
+    pr.add_argument("run_dir")
+    pr.add_argument("--history", required=True, help="CSV with the latest history")
+    pr.add_argument("--horizon", type=int)
+    pr.add_argument("--promo-plan")
+    pr.add_argument("--out", default="forecast.csv")
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -42,6 +49,15 @@ def main(argv=None) -> int:
         df = generate(n_skus=args.skus, days=args.days, seed=args.seed)
         df.to_csv(args.out, index=False)
         print(f"wrote {len(df):,} rows to {args.out}")
+        return 0
+
+    if args.cmd == "predict":
+        from .pipeline import predict
+        history = load_history({"source": "csv", "path": args.history})
+        plan = pd.read_csv(args.promo_plan) if args.promo_plan else None
+        forecast = predict(args.run_dir, history, args.horizon, plan)
+        forecast.to_csv(args.out, index=False)
+        print(f"wrote {len(forecast):,} forecast rows to {args.out}")
         return 0
 
     cfg = load_config(args.config, models=args.models, horizon=args.horizon, folds=args.folds,

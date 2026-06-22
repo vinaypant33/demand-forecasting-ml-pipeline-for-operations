@@ -41,3 +41,16 @@ def test_pipeline_writes_a_complete_run(tmp_path):
     forecast = pd.read_csv(result["run_dir"] / "forecast.csv")
     assert len(forecast) == manifest["data"]["series"] * 14
     assert (forecast["lower"] <= forecast["upper"]).all()
+
+
+def test_predict_reuses_a_saved_run(tmp_path, small):
+    from dfp.pipeline import predict
+
+    cfg = load_config(data={"source": "synthetic", "n_skus": 2, "days": 200, "start": "2023-01-01", "seed": 7},
+                      models=["moving_average", "ridge"], horizon=7, folds=2, output_dir=str(tmp_path))
+    result = run(cfg)
+    later = small[small["date"] <= "2023-07-10"]
+    fc = predict(result["run_dir"], later, horizon=5)
+    assert len(fc) == 4 * 5 and fc["date"].min() == pd.Timestamp("2023-07-11")
+    with pytest.raises(ValueError, match="not seen"):
+        predict(result["run_dir"], later.assign(sku="SKU-999"))
