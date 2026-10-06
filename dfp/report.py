@@ -1,0 +1,75 @@
+"""Markdown summary of a run, written next to the CSVs for planners to read."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .features import FEATURES
+from .intervals import bucket
+from .metrics import wape
+
+BARS = " ▁▂▃▄▅▆▇█"
+
+
+def sparkline(values) -> str:
+    v = np.asarray(values, float)
+    if v.size == 0 or np.ptp(v) == 0:
+        return BARS[4] * v.size
+    idx = np.round((v - v.min()) / np.ptp(v) * (len(BARS) - 2)).astype(int) + 1
+    return "".join(BARS[i] for i in idx)
+
+
+def md_table(df: pd.DataFrame, floats: str = "{:.3f}") -> str:
+    head = "| " + " | ".join(map(str, df.columns)) + " |"
+    rule = "|" + "|".join("---" for _ in df.columns) + "|"
+    rows = []
+    for rec in df.itertuples(index=False):
+        rows.append("| " + " | ".join(floats.format(x) if isinstance(x, float) else str(x) for x in rec) + " |")
+    return "\n".join([head, rule, *rows])
+
+
+def feature_importance(model, top: int = 8) -> pd.DataFrame | None:
+    est = getattr(model, "estimator", None)
+    imp = getattr(est, "feature_importances_", None)
+    if imp is None:
+        return None
+    out = pd.DataFrame({"feature": FEATURES, "importance": imp})
+    return out.sort_values("importance", ascending=False).head(top).reset_index(drop=True)
+
+
+def render(result: dict) -> str:
+    s = result["summary"]
+    best = s["best_model"]
+    preds = result["backtest"]
+    best_preds = preds[preds["model"] == best]
+
+    decay = (best_preds.assign(horizon=bucket(best_preds["step"]))
+             .groupby("horizon").apply(lambda p: wape(p["units"], p["forecast"]))
+             .rename("wape").reset_index())
+
+    fc = result["forecast"]
+    weekly = (fc.assign(week=fc["date"].dt.to_period("W").dt.start_time.dt.date)
+              .groupby(["site", "week"])[["forecast", "lower", "upper"]].sum().round(0).reset_index())
+    trend = fc.groupby(["site", "date"])["forecast"].sum().groupby("site").apply(sparkline)
+
+    lines = [
+        "# Demand forecast run",
+        "",
+        f"- History: {result['history']['date'].min().date()} to {result['history']['date'].max().date()}, "
+        f"{result['history'][['site', 'sku']].drop_duplicates().shape[0]} series",
+        f"- Selected model: **{best}**, backtest WAPE {s['best_wape']:.3f}",
+        f"- Forecast window: {s['forecast_start']} to {s['forecast_end']}",
+    ]
+    if s.get("interval_coverage_last_fold") is not None:
+        lines.append(f"- P10-P90 interval hit rate on the last backtest fold: "
+                     f"{s['interval_coverage_last_fold']:.1%} (target 80%)")
+    lines += ["", "## Backtest leaderboard", "", md_table(result["leaderboard"]),
+              "", "## Accuracy by site (selected model)", "", md_table(result["by_site"]),
+              "", "## Accuracy by horizon", "", md_table(decay)]
+    imp = feature_importance(result["model"])
+    if imp is not None:
+        lines += ["", "## Top features", "", md_table(imp)]
+    lines += ["", "## Daily forecast shape by site", ""]
+    lines += [f"- {site}: `{spark}`" for site, spark in trend.items()]
+    lines += ["", "## Weekly totals with P10-P90 range", "", md_table(weekly, "{:,.0f}"), ""]
+    return "\n".join(lines)

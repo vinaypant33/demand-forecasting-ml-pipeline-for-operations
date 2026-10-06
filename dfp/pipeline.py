@@ -11,6 +11,7 @@ from .intervals import apply_intervals, coverage, fit_intervals
 from .io import future_frame, load_history
 from .metrics import by_group
 from .outputs import new_run_dir, write_run
+from .report import render
 
 log = logging.getLogger("dfp")
 
@@ -57,6 +58,7 @@ def run(cfg: dict, promo_plan: pd.DataFrame | None = None, write: bool = True) -
                   summary=result["summary"],
                   tables={"forecast": forecast, "leaderboard": board, "by_site": result["by_site"],
                           "intervals": table, "backtest": preds})
+        (run_dir / "report.md").write_text(render(result), encoding="utf-8")
         result["run_dir"] = run_dir
         log.info("wrote %s", run_dir)
     return result

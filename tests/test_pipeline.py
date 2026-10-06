@@ -41,6 +41,8 @@ def test_pipeline_writes_a_complete_run(tmp_path):
     forecast = pd.read_csv(result["run_dir"] / "forecast.csv")
     assert len(forecast) == manifest["data"]["series"] * 14
     assert (forecast["lower"] <= forecast["upper"]).all()
+    report = (result["run_dir"] / "report.md").read_text(encoding="utf-8")
+    assert "## Backtest leaderboard" in report and manifest["best_model"] in report
 
 
 def test_predict_reuses_a_saved_run(tmp_path, small):
