@@ -43,9 +43,10 @@ def render(result: dict) -> str:
     preds = result["backtest"]
     best_preds = preds[preds["model"] == best]
 
-    decay = (best_preds.assign(horizon=bucket(best_preds["step"]))
-             .groupby("horizon").apply(lambda p: wape(p["units"], p["forecast"]))
-             .rename("wape").reset_index())
+    decay = pd.DataFrame([
+        {"horizon": str(h), "wape": wape(p["units"], p["forecast"]), "rows": len(p)}
+        for h, p in best_preds.groupby(bucket(best_preds["step"]), observed=True)
+    ])
 
     fc = result["forecast"]
     weekly = (fc.assign(week=fc["date"].dt.to_period("W").dt.start_time.dt.date)

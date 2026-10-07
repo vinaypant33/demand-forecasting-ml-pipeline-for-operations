@@ -64,3 +64,11 @@ def test_intervals_bracket_the_forecast(small):
     out = apply_intervals(fc, table, origin)
     assert (out["lower"] <= out["forecast"]).all() and (out["forecast"] <= out["upper"]).all()
     assert 0.0 <= coverage(preds) <= 1.0
+
+
+def test_horizon_buckets_are_ordered():
+    from dfp.intervals import bucket
+
+    b = bucket(pd.Series([1, 7, 8, 14, 15, 28]))
+    assert list(b.astype(str)) == ["1-7d", "1-7d", "8-14d", "8-14d", "15d+", "15d+"]
+    assert list(b.cat.categories) == ["1-7d", "8-14d", "15d+"]
