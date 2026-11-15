@@ -37,6 +37,22 @@ def feature_importance(model, top: int = 8) -> pd.DataFrame | None:
     return out.sort_values("importance", ascending=False).head(top).reset_index(drop=True)
 
 
+def series_vs_baseline(preds: pd.DataFrame, best: str, baseline: str = "moving_average") -> pd.DataFrame | None:
+    """Per-series WAPE of the selected model next to the baseline, worst first.
+
+    A model can win overall and still lose on a few SKUs; those are the series
+    a planner should eyeball before trusting the numbers.
+    """
+    if best == baseline or baseline not in set(preds["model"]):
+        return None
+    rows = []
+    for (site, sku), part in preds[preds["model"].isin([best, baseline])].groupby(["site", "sku"]):
+        score = {m: wape(p["units"], p["forecast"]) for m, p in part.groupby("model")}
+        rows.append({"site": site, "sku": sku, best: score[best], baseline: score[baseline],
+                     "gain": score[baseline] - score[best]})
+    return pd.DataFrame(rows).sort_values("gain").reset_index(drop=True)
+
+
 def render(result: dict) -> str:
     s = result["summary"]
     best = s["best_model"]
@@ -67,6 +83,12 @@ def render(result: dict) -> str:
     lines += ["", "## Backtest leaderboard", "", md_table(result["leaderboard"]),
               "", "## Accuracy by site (selected model)", "", md_table(result["by_site"]),
               "", "## Accuracy by horizon", "", md_table(decay)]
+    versus = series_vs_baseline(preds, best)
+    if versus is not None:
+        losing = versus[versus["gain"] < 0]
+        lines += ["", "## Series vs the moving-average baseline", "",
+                  f"{len(versus) - len(losing)} of {len(versus)} series beat the baseline. "
+                  "The five weakest:", "", md_table(versus.head(5))]
     imp = feature_importance(result["model"])
     if imp is not None:
         lines += ["", "## Top features", "", md_table(imp)]
